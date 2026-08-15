@@ -1,0 +1,21 @@
+# compiled output
+/dist
+/node_modules
+/build
+/coverage
+
+# logs
+logs
+*.log
+npm-debug.log*
+
+# env
+.env
+.env.*
+!.env.example
+
+# tests
+/coverage
+
+# OS
+.DS_Store
