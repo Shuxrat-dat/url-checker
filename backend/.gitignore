@@ -3,6 +3,7 @@
 /node_modules
 /build
 /coverage
+node_modules.broken/
 
 # logs
 logs
@@ -12,10 +13,7 @@ npm-debug.log*
 # env
 .env
 .env.*
-!.env.example
-
-# tests
-/coverage
 
 # OS
 .DS_Store
+Thumbs.db

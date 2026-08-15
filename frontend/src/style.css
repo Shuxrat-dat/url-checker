@@ -9,7 +9,6 @@
   --danger: #dc2626;
   --danger-hover: #b91c1c;
   --success: #16a34a;
-  --warning: #d97706;
   --shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
   font-family: Inter, system-ui, 'Segoe UI', Roboto, sans-serif;
   color: var(--text);
@@ -161,9 +160,16 @@ button:disabled {
   font-size: 14px;
 }
 
+.job-id,
 .job-stats {
   margin: 0;
   color: var(--muted);
+  font-size: 13px;
+  word-break: break-all;
+}
+
+.job-stats {
+  margin-top: 6px;
   font-size: 14px;
 }
 

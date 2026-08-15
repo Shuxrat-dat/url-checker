@@ -1,6 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { JobsStorage } from './jobs.storage';
 import { Job, UrlCheck, UrlCheckStatus } from './jobs.types';
+import {
+  isAbortError,
+  randomDelayMs,
+  resultFromHttpStatus,
+  toNetworkErrorMessage,
+  waitBeforeSave,
+} from './url-check.utils';
 
 const MAX_CONCURRENT = 5;
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -14,7 +21,6 @@ export class JobsProcessor {
   private readonly maxDelayMs = Number(
     process.env.URL_CHECK_MAX_DELAY_MS ?? DEFAULT_MAX_DELAY_MS,
   );
-  private readonly abortControllers = new Map<string, AbortController>();
 
   constructor(private readonly jobsStorage: JobsStorage) {}
 
@@ -42,10 +48,6 @@ export class JobsProcessor {
     for (const urlCheck of job.urls) {
       if (urlCheck.status === 'pending') {
         urlCheck.status = 'cancelled';
-      }
-
-      if (urlCheck.status === 'in_progress') {
-        this.abortControllers.get(urlCheck.id)?.abort();
       }
     }
   }
@@ -105,7 +107,6 @@ export class JobsProcessor {
     urlCheck.startedAt = new Date();
 
     const controller = new AbortController();
-    this.abortControllers.set(urlCheck.id, controller);
     const timeoutId = setTimeout(() => controller.abort(), this.timeoutMs);
 
     let httpStatus: number | null = null;
@@ -120,6 +121,9 @@ export class JobsProcessor {
         headers: { 'User-Agent': 'url-checker' },
       });
       httpStatus = response.status;
+      const classified = resultFromHttpStatus(response.status);
+      resultStatus = classified.status;
+      error = classified.error;
     } catch (err) {
       if (job.cancelled) {
         resultStatus = 'cancelled';
@@ -128,7 +132,7 @@ export class JobsProcessor {
         error = 'Превышено время ожидания';
       } else {
         resultStatus = 'error';
-        error = toErrorMessage(err);
+        error = toNetworkErrorMessage(err);
       }
     } finally {
       clearTimeout(timeoutId);
@@ -138,10 +142,16 @@ export class JobsProcessor {
     urlCheck.duration =
       urlCheck.finishedAt.getTime() - urlCheck.startedAt.getTime();
 
-    await delay(randomDelayMs(this.maxDelayMs), controller.signal);
-    this.abortControllers.delete(urlCheck.id);
+    await waitBeforeSave(randomDelayMs(this.maxDelayMs), controller.signal);
 
-    if (resultStatus === 'cancelled') {
+    if (httpStatus !== null) {
+      urlCheck.status = resultStatus;
+      urlCheck.httpStatus = httpStatus;
+      urlCheck.error = error;
+      return;
+    }
+
+    if (job.cancelled) {
       urlCheck.status = 'cancelled';
       return;
     }
@@ -150,47 +160,4 @@ export class JobsProcessor {
     urlCheck.httpStatus = httpStatus;
     urlCheck.error = error;
   }
-}
-
-function randomDelayMs(maxDelayMs: number): number {
-  if (maxDelayMs <= 0) {
-    return 0;
-  }
-
-  return Math.floor(Math.random() * (maxDelayMs + 1));
-}
-
-function delay(ms: number, signal: AbortSignal): Promise<void> {
-  if (ms <= 0 || signal.aborted) {
-    return Promise.resolve();
-  }
-
-  return new Promise((resolve) => {
-    const timeoutId = setTimeout(resolve, ms);
-    signal.addEventListener(
-      'abort',
-      () => {
-        clearTimeout(timeoutId);
-        resolve();
-      },
-      { once: true },
-    );
-  });
-}
-
-function isAbortError(err: unknown): boolean {
-  return (
-    typeof err === 'object' &&
-    err !== null &&
-    'name' in err &&
-    (err as { name: string }).name === 'AbortError'
-  );
-}
-
-function toErrorMessage(err: unknown): string {
-  if (err instanceof Error && err.message) {
-    return err.message;
-  }
-
-  return 'Ошибка сети';
 }

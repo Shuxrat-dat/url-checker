@@ -35,19 +35,19 @@ url-checker/
 ```bash
 cd backend
 npm install
-npm run start:dev
+npm run build
+npm start
 ```
 
 API будет доступен на `http://localhost:3100`.
 
 Порт задаётся через `process.env.PORT ?? 3100`.
 
-Для production-сборки:
+Режим watch:
 
 ```bash
 cd backend
-npm run build
-npm run start:prod
+npm run start:dev
 ```
 
 ## Запуск frontend
@@ -135,4 +135,17 @@ curl http://localhost:3100/health
 - Перед сохранением результата добавляется случайная задержка от 0 до 10 секунд
 - Внутри одного задания одновременно выполняется не больше 5 запросов
 - Несколько заданий могут обрабатываться параллельно
+- HTTP 2xx сохраняется как `success`, HTTP 3xx/4xx/5xx — как `error` с кодом ответа
 - Frontend периодически запрашивает `GET /api/jobs/:id`, пока статус `pending` или `in_progress`
+- После `completed`, `cancelled` или `failed` polling останавливается
+
+## Тесты
+
+```bash
+cd backend
+npm test
+```
+
+Команда запускает API-тесты и проверки процессора: создание и отмена заданий, HTTP HEAD, статусы 200/404/500, сетевые ошибки и ограничение в 5 одновременных запросов. Задержка 0–10 секунд в тестах отключена и не увеличивает время прогона.
+
+У frontend отдельного тестового набора нет; перед сдачей достаточно `npm run build`.

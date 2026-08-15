@@ -29,13 +29,17 @@ function formatDate(value: string): string {
       <li
         v-for="job in jobsStore.jobs"
         :key="job.id"
+        role="button"
+        tabindex="0"
         :class="['job-item', { active: job.id === jobsStore.activeJobId }]"
-        @click="jobsStore.selectJob(job.id)"
+        @click="void jobsStore.selectJob(job.id)"
+        @keydown.enter="void jobsStore.selectJob(job.id)"
       >
         <div class="job-item-top">
           <span :class="['badge', job.status]">{{ statusLabels[job.status] }}</span>
           <time>{{ formatDate(job.createdAt) }}</time>
         </div>
+        <p class="job-id">ID: {{ job.id }}</p>
         <p class="job-stats">
           URL: {{ job.urlCount }} · Успешно: {{ job.successCount }} · Ошибки:
           {{ job.errorCount }}

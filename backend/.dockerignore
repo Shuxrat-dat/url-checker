@@ -4,3 +4,4 @@ coverage
 .git
 *.log
 .env
+.env.*

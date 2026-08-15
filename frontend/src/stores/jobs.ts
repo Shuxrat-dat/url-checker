@@ -34,7 +34,7 @@ export const useJobsStore = defineStore('jobs', () => {
   })
 
   async function loadJobs() {
-    listLoading.value = true
+    listLoading.value = jobs.value.length === 0
     listError.value = ''
 
     try {
@@ -79,7 +79,7 @@ export const useJobsStore = defineStore('jobs', () => {
 
     try {
       activeJob.value = await getJob(id)
-      if (isActiveStatus(activeJob.value.status)) {
+      if (shouldContinuePolling(activeJob.value)) {
         startPolling(id)
       }
     } catch (error) {
@@ -99,9 +99,11 @@ export const useJobsStore = defineStore('jobs', () => {
     detailsError.value = ''
 
     try {
-      stopPolling()
       activeJob.value = await cancelJob(activeJobId.value)
       await loadJobs()
+      if (shouldContinuePolling(activeJob.value)) {
+        startPolling(activeJobId.value)
+      }
     } catch (error) {
       detailsError.value = getApiErrorMessage(error)
     } finally {
@@ -133,7 +135,7 @@ export const useJobsStore = defineStore('jobs', () => {
         job.id === details.id ? toSummary(details) : job,
       )
 
-      if (!isActiveStatus(details.status)) {
+      if (!shouldContinuePolling(details)) {
         stopPolling()
         await loadJobs()
       }
@@ -172,6 +174,14 @@ export const useJobsStore = defineStore('jobs', () => {
 
 function isActiveStatus(status: JobStatus): boolean {
   return ACTIVE_STATUSES.includes(status)
+}
+
+function shouldContinuePolling(details: JobDetails): boolean {
+  if (isActiveStatus(details.status)) {
+    return true
+  }
+
+  return details.urls.some((item) => item.status === 'in_progress')
 }
 
 function toSummary(details: JobDetails): JobSummary {

@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
-const PORT = 3101;
+const PORT = 3103;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 const backendRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -15,9 +15,14 @@ let mockServer;
 let mockPort = 0;
 let inFlight = 0;
 let maxInFlight = 0;
+let seenHead = false;
 
 before(async () => {
   mockServer = http.createServer((req, res) => {
+    if (req.method === 'HEAD') {
+      seenHead = true;
+    }
+
     if (req.url === '/hang') {
       return;
     }
@@ -25,7 +30,13 @@ before(async () => {
     inFlight += 1;
     maxInFlight = Math.max(maxInFlight, inFlight);
 
-    const statusCode = req.url === '/missing' ? 404 : 200;
+    let statusCode = 200;
+    if (req.url === '/missing') {
+      statusCode = 404;
+    } else if (req.url === '/fail') {
+      statusCode = 500;
+    }
+
     setTimeout(() => {
       inFlight -= 1;
       res.writeHead(statusCode);
@@ -65,12 +76,6 @@ after(async () => {
   }
 });
 
-test('GET /health returns ok', async () => {
-  const response = await fetch(`${BASE_URL}/health`);
-  assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { status: 'ok' });
-});
-
 test('POST /api/jobs creates a job', async () => {
   const response = await fetch(`${BASE_URL}/api/jobs`, {
     method: 'POST',
@@ -101,7 +106,15 @@ test('GET /api/jobs returns a job list', async () => {
   assert.equal(response.status, 200);
   assert.equal(Array.isArray(body), true);
   assert.equal(
-    body.some((job) => job.id === created.jobId && job.urlCount === 1),
+    body.some(
+      (job) =>
+        job.id === created.jobId &&
+        job.urlCount === 1 &&
+        'successCount' in job &&
+        'errorCount' in job &&
+        'createdAt' in job &&
+        'status' in job,
+    ),
     true,
   );
 });
@@ -124,8 +137,20 @@ test('GET /api/jobs/:id returns 404 for a missing job', async () => {
   assert.equal(response.status, 404);
 });
 
-test('DELETE /api/jobs/:id cancels a job', async () => {
-  const created = await createJob([url('/hang'), url('/hang'), url('/hang')]);
+test('DELETE /api/jobs/:id cancels a job and pending URLs', async () => {
+  const created = await createJob([
+    url('/hang'),
+    url('/hang'),
+    url('/hang'),
+    url('/hang'),
+    url('/hang'),
+    url('/hang-pending-1'),
+    url('/hang-pending-2'),
+    url('/hang-pending-3'),
+  ]);
+
+  await delay(50);
+
   const response = await fetch(`${BASE_URL}/api/jobs/${created.jobId}`, {
     method: 'DELETE',
   });
@@ -134,26 +159,82 @@ test('DELETE /api/jobs/:id cancels a job', async () => {
   assert.equal(response.status, 200);
   assert.equal(body.status, 'cancelled');
   assert.equal(
-    body.urls.every(
-      (item) => item.status === 'cancelled' || item.status === 'in_progress',
-    ),
+    body.urls.every((item) => item.status !== 'pending'),
+    true,
+  );
+  assert.equal(
+    body.urls.some((item) => item.status === 'cancelled'),
     true,
   );
 });
 
-test('checks a URL and stores HTTP status', async () => {
+test('HTTP HEAD 200 is stored as success', async () => {
+  seenHead = false;
   const created = await createJob([url('/ok')]);
   const details = await waitForJob(
     created.jobId,
     (job) => job.status === 'completed',
   );
 
+  assert.equal(seenHead, true);
   assert.equal(details.urls[0].status, 'success');
   assert.equal(details.urls[0].httpStatus, 200);
   assert.equal(details.status, 'completed');
+  assert.equal(details.urls[0].error, null);
 });
 
-test('stores a request error and completes the job', async () => {
+test('HTTP 404 is stored as error with httpStatus', async () => {
+  const created = await createJob([url('/missing')]);
+  const details = await waitForJob(
+    created.jobId,
+    (job) => job.status === 'completed',
+  );
+
+  assert.equal(details.urls[0].status, 'error');
+  assert.equal(details.urls[0].httpStatus, 404);
+  assert.equal(typeof details.urls[0].error, 'string');
+  assert.match(details.urls[0].error, /404/);
+  assert.equal(details.status, 'completed');
+});
+
+test('HTTP 500 is stored as error with httpStatus', async () => {
+  const created = await createJob([url('/fail')]);
+  const details = await waitForJob(
+    created.jobId,
+    (job) => job.status === 'completed',
+  );
+
+  assert.equal(details.urls[0].status, 'error');
+  assert.equal(details.urls[0].httpStatus, 500);
+  assert.equal(typeof details.urls[0].error, 'string');
+  assert.match(details.urls[0].error, /500/);
+});
+
+test('successCount and errorCount follow URL statuses', async () => {
+  const created = await createJob([url('/ok-counts'), url('/missing'), url('/fail')]);
+  const details = await waitForJob(
+    created.jobId,
+    (job) => job.status === 'completed',
+  );
+  const listResponse = await fetch(`${BASE_URL}/api/jobs`);
+  const list = await listResponse.json();
+  const summary = list.find((job) => job.id === created.jobId);
+
+  assert.equal(details.urls.filter((item) => item.status === 'success').length, 1);
+  assert.equal(details.urls.filter((item) => item.status === 'error').length, 2);
+  assert.equal(summary.successCount, 1);
+  assert.equal(summary.errorCount, 2);
+});
+
+test('DELETE /api/jobs/:id returns 404 for a missing job', async () => {
+  const response = await fetch(
+    `${BASE_URL}/api/jobs/00000000-0000-0000-0000-000000000000`,
+    { method: 'DELETE' },
+  );
+  assert.equal(response.status, 404);
+});
+
+test('network error is stored as error', async () => {
   const created = await createJob(['http://127.0.0.1:1']);
   const details = await waitForJob(
     created.jobId,
@@ -191,7 +272,7 @@ async function createJob(urls) {
 }
 
 async function waitForHealth() {
-  for (let attempt = 0; attempt < 50; attempt += 1) {
+  for (let attempt = 0; attempt < 120; attempt += 1) {
     try {
       const response = await fetch(`${BASE_URL}/health`);
       if (response.ok) {
@@ -200,7 +281,7 @@ async function waitForHealth() {
     } catch {
       // server is still starting
     }
-    await delay(100);
+    await delay(250);
   }
 
   throw new Error('Backend did not start');

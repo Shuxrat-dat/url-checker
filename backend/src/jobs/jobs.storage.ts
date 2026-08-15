@@ -17,15 +17,4 @@ export class JobsStorage {
   getAll(): Job[] {
     return Array.from(this.jobs.values());
   }
-
-  update(id: string, patch: Partial<Job>): Job | undefined {
-    const existing = this.jobs.get(id);
-    if (!existing) {
-      return undefined;
-    }
-
-    const updated: Job = { ...existing, ...patch };
-    this.jobs.set(id, updated);
-    return updated;
-  }
 }

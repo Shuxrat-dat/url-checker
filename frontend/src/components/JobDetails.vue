@@ -71,7 +71,10 @@ function formatDuration(value: number | null): string {
 
     <template v-else>
       <div class="details-header">
-        <span :class="['badge', job.status]">{{ jobStatusLabels[job.status] }}</span>
+        <div>
+          <span :class="['badge', job.status]">{{ jobStatusLabels[job.status] }}</span>
+          <p class="job-id">ID: {{ job.id }}</p>
+        </div>
         <button
           v-if="jobsStore.canCancel"
           type="button"
@@ -111,7 +114,9 @@ function formatDuration(value: number | null): string {
               <th>Статус</th>
               <th>HTTP</th>
               <th>Ошибка</th>
-              <th>Время</th>
+              <th>Начало</th>
+              <th>Окончание</th>
+              <th>Длительность</th>
             </tr>
           </thead>
           <tbody>
@@ -124,11 +129,9 @@ function formatDuration(value: number | null): string {
               </td>
               <td>{{ item.httpStatus ?? '—' }}</td>
               <td>{{ item.error ?? '—' }}</td>
-              <td>
-                <span>{{ formatDate(item.startedAt) }}</span>
-                <span class="muted"> → {{ formatDate(item.finishedAt) }}</span>
-                <span> · {{ formatDuration(item.duration) }}</span>
-              </td>
+              <td>{{ formatDate(item.startedAt) }}</td>
+              <td>{{ formatDate(item.finishedAt) }}</td>
+              <td>{{ formatDuration(item.duration) }}</td>
             </tr>
           </tbody>
         </table>
